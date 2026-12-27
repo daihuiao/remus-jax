@@ -39,8 +39,12 @@ function Header({run,tab,setTab,pick,reload}:{run?:Run;tab:number;setTab:(n:numb
   </div></div></header>
 }
 function App(){
+  const params=new URLSearchParams(window.location.search)
+  const initTab=Math.min(tabs.length-1,Math.max(0,Number(params.get('tab')??0)||0))
+  const initScene=params.get('scene')??''
+  const dataUrl=params.get('data')||'./data/dashboard_data.json'
   const input=useRef<HTMLInputElement>(null),serial=useRef(0)
-  const [run,setRun]=useState<Run>(),[error,setError]=useState(''),[tab,setTab]=useState(0),[busy,setBusy]=useState(true)
+  const [run,setRun]=useState<Run>(),[error,setError]=useState(''),[tab,setTab]=useState(initTab),[busy,setBusy]=useState(true)
   async function load(file?:File){
     const id=++serial.current
     setBusy(true);setError('')
@@ -48,12 +52,16 @@ function App(){
       let raw
       if(file)raw=JSON.parse(await file.text())
       else {
-        const res=await fetch('./data/dashboard_data.json',{cache:'no-store'})
-        if(!res.ok||res.headers.get('content-type')?.includes('text/html'))throw Error('未找到 dashboard_data.json')
-        raw=await res.json()
+        const res=await fetch(dataUrl,{cache:'no-store'})
+        if(!res.ok||res.headers.get('content-type')?.includes('text/html'))throw Error('未找到 '+dataUrl)
+        if(dataUrl.endsWith('.gz')&&'DecompressionStream' in window&&res.body){
+          raw=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json()
+        } else {
+          raw=await res.json()
+        }
       }
       const data=parseData(raw)
-      if(id===serial.current)setRun({data,file:file?.name??'dashboard_data.json',id})
+      if(id===serial.current)setRun({data,file:file?.name??dataUrl.split('/').pop()??'dashboard_data.json',id})
     } catch(err){
       const message=err instanceof SyntaxError?'文件不是有效的 JSON':err instanceof Error?err.message:'读取文件失败'
       if(id===serial.current)setError(message+(run?'，已保留原数据。':''))
@@ -61,16 +69,17 @@ function App(){
   }
   useEffect(()=>{void load()},[])
   const d=run?.data
+  const defaultScene=d?(initScene&&Object.hasOwn(d.scenarios,initScene)?initScene:scenarioKeys(d)[0]):''
   return <><Header {...{run,tab,setTab,pick:()=>input.current?.click(),reload:()=>load()}}/>
     <input hidden ref={input} type="file" accept=".json,application/json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=''}}/>
     <main className="wrap">
       {error&&run&&<div className="notice" role="alert">{error}<button aria-label="关闭错误" onClick={()=>setError('')}><X size={16}/></button></div>}
-      {busy&&<div className="loading">正在读取 dashboard_data.json …</div>}
+      {busy&&<div className="loading">正在读取实验遥测数据 …</div>}
       {!run&&!busy&&(tab===4?<Audit/>:<section className="panel missing"><Waves size={46}/><h2>{error||'尚未载入实验数据'}</h2>
         <p>将导出文件放入 <code>web/public/data/dashboard_data.json</code>，或从本机导入 JSON。旧工程审计页可直接查看。</p>
         <div className="row"><button className="import" onClick={()=>input.current?.click()}><FileUp size={16}/>导入 JSON</button><button className="outline" onClick={()=>load()}><RefreshCw size={16}/>重试</button></div></section>)}
       {run&&d&&<Boundary key={run.id+'-'+tab}>
-        {tab===0?<Replay d={d} initial={scenarioKeys(d)[0]}/>:tab===1?<Training d={d}/>:tab===2?<Bench d={d}/>:tab===3?<Inspector d={d}/>:<Audit/>}
+        {tab===0?<Replay d={d} initial={defaultScene}/>:tab===1?<Training d={d}/>:tab===2?<Bench d={d}/>:tab===3?<Inspector d={d}/>:<Audit/>}
       </Boundary>}
     </main>
   </>
