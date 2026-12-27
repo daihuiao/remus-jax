@@ -1,0 +1,454 @@
+% !TEX program = xelatex
+\documentclass[zihao=5,a4paper]{ctexart}
+
+\usepackage[margin=2.2cm,top=2.3cm,bottom=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{tcolorbox}
+\usepackage{placeins}
+\usepackage{cite}
+
+% Font setup using installed macOS / Noto CJK fonts (crisp native bold / subtle fakebold)
+\setCJKmainfont[BoldFont=Noto Serif CJK SC,AutoFakeBold=1.15]{Noto Serif CJK SC}
+\setCJKsansfont[BoldFont=Noto Sans CJK SC,AutoFakeBold=1.15]{Noto Sans CJK SC}
+\setCJKmonofont{PingFang SC}
+\setmainfont{Times New Roman}
+\setsansfont{Helvetica Neue}
+\setmonofont[Scale=0.86]{Menlo}
+
+\definecolor{navy}{HTML}{0F2942}
+\definecolor{cyanaccent}{HTML}{0284C7}
+\definecolor{tealaccent}{HTML}{0D9488}
+\definecolor{slate}{HTML}{475569}
+\definecolor{softbg}{HTML}{F8FAFC}
+\definecolor{bordergray}{HTML}{CBD5E1}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=navy,
+  citecolor=cyanaccent,
+  urlcolor=cyanaccent,
+  pdftitle={REMUS-JAX: A Pure-JAX GPU-Compiled 6-DOF AUV Hydrodynamic Simulator and Reinforcement Learning Suite},
+  pdfauthor={Huiao Dai}
+}
+
+\captionsetup{
+  font=small,
+  labelfont={bf,color=navy},
+  skip=5pt
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{slate}\textsf{REMUS-JAX v2.0 Technical Report}}
+\fancyhead[R]{\footnotesize\color{slate}\textsf{Pure-JAX 6-DOF AUV Simulation \& RL in Karman Vortex Streets}}
+\fancyfoot[C]{\footnotesize\color{slate}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{bordergray}\leaders\hrule height \headrulewidth\hfill}}
+
+\newtcolorbox{keybox}[1]{
+  colback=softbg,
+  colframe=cyanaccent,
+  coltitle=white,
+  fonttitle=\bfseries\small,
+  title=#1,
+  boxrule=0.8pt,
+  arc=3pt,
+  left=8pt,right=8pt,top=6pt,bottom=6pt
+}
+
+\title{
+  \vspace{-1.0cm}
+  {\Large\bfseries\color{navy} REMUS-JAX：端到端 GPU 编译的 6 自由度 AUV 流体仿真、}\\[4pt]
+  {\Large\bfseries\color{navy} 卡门涡街海流建模与多范式强化学习基准系统}\\[8pt]
+  {\normalsize\color{slate}\textsf{REMUS-JAX: An End-to-End GPU-Compiled 6-DOF AUV Hydrodynamic Simulator,\\
+  Automatic-Differentiation Unsteady Flow Modeling, and RL Benchmark Suite}}
+}
+\author{
+  Huiao Dai (\texttt{daihuiao})\\[3pt]
+  \small 开源代码仓库：\url{https://github.com/daihuiao/remus-jax}
+}
+\date{2026 年 12 月 \quad $\cdot$ \quad Technical Report v2.0.0}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+\noindent 自主水下航行器（AUV）在非定常海洋涡街中的节能导航与精准对接，是一类融合强非线性六自由度（6-DOF）水动力学、非均匀时变流场耦合与部分可观测控制（POMDP）的典型连续控制难题。传统水下仿真平台（如 Gazebo/UUV Simulator 或单线程 NumPy 仿真器）通常受限于串行步进与渲染开销，单核吞吐仅处于 $10^1\text{--}10^3$ steps/s（SPS）量级，严重制约了强化学习（RL）策略迭代与消融验证效率。
+
+本文提出并开源了 \textbf{REMUS-JAX v2.0}——一套完全基于现代 JAX（\texttt{0.6.2}）构建、端到端 XLA 编译运行于单张 GPU 的 REMUS 100 AUV 仿真与强化学习基准系统。在\textbf{物理建模}层面，系统在保持与经典 Fossen（2021）\texttt{remus100} 双精度参考解数值对齐（v1 最大误差 $3.21\times 10^{-5}$）的基础上，提出高保真 v2 求解器：引入基于 $C^1$ 三次 Hermite 插值与 \texttt{jax.jacfwd} 前向自动微分的 3D 非均匀时变海流完整物质导数、5 子步 15 维全耦合经典 RK4 积分器、螺旋桨相对水速进速、NED 右手定则尾舵俯仰力矩、20 中点精确 3D 横流阻力以及真实 Fossen 舵面升力系数 $(0.5, 0.7)$；同时内建纯 JAX D2Q9 双松弛时间（TRT）格子玻尔兹曼（LBM）卡门涡街流场求解器与 16 束向量化三维声纳。在\textbf{系统与算法}层面，我们完整记录了从 2024 年早期遗留工程（\texttt{gym\_dockauv}）中解剖出的 18 项 P0/P1/P2 根因缺陷与纯函数式重构架构，并在统一接口下实现了全编译 MLP-PPO、循环 GRU-PPO 与驻留显存经验池的 Pure-JAX SAC。
+
+在消费级老显卡 NVIDIA GTX 1080 Ti（Pascal \texttt{sm\_61}）上的实测表明：REMUS-JAX 物理步进吞吐高达 \textbf{14,422,923 SPS}（相对单核 NumPy 加速 \textbf{4,642$\times$}），完整环境 rollout 达 \textbf{10,094,186 SPS}，端到端 PPO 训练吞吐达 \textbf{1,237,417 SPS}。跨越 8 个基准场景（4 个 v1 + 4 个 v2 进阶挑战）、双场景 SAC 对决与 7 档帕累托前沿扫描，全部 RL 策略均在 128 回合配对评估中达成 \textbf{100.0\%} 成功率，并揭示了三项具启发性的实证现象：（1）v2 高保真物理相对 v1 简化模型在 24\,s 开环同控下产生 $4.30\text{\,m}$ RMS 轨迹偏差；（2）在轻物理（v1 Euler）下 PPO 凭借并行吞吐主导墙钟速度（60\,s vs 268\,s），而在重物理（v2 RK4+\texttt{jacfwd}）下 SAC 凭借 \textbf{43.7$\times$} 样本效率在墙钟时间（321\,s vs 375\,s）与最终回报（481.4 vs 479.9）上实现双重反超；（3）在屏蔽直接海流观测的带噪盲流 POMDP 中，GRU-PPO 较无记忆 MLP-PPO 进一步降低 8.1\% 二次推进能耗并提升 14.3\% 顺流助力。最后，本文客观区分了本工作的学术与工程边界，系统梳理了多随机种子统计、双向流固耦合与可微物理一阶梯度优化等后续演进方向。
+
+\medskip
+\noindent\textbf{关键词：} 自主水下航行器（AUV）；JAX GPU 并行仿真；Fossen 六自由度动力学；自动微分物质导数；卡门涡街 LBM；强化学习（PPO / GRU-PPO / SAC）；海工遥测可视化
+\end{abstract}
+
+% ============================================================================
+\section{引言与研究动机}
+\label{sec:intro}
+
+自主水下航行器（Autonomous Underwater Vehicle, AUV）在海洋观测、海底管线巡检与水下基站自主回收对接等任务中，长期面临强非线性水动力耦合、时变海流扰动以及声纳受限避障等多重挑战~\cite{fossen2021handbook,prestero2001remus}。对于无缆小型鱼雷型 AUV（以 WHOI 研制的 REMUS 100 为代表），其机载电池容量严格受限，在经过海底结构物或桥墩后方的卡门涡街（K\'arm\'an vortex street）等非定常剪切尾流区时，如何利用涡街的顺流走廊实现节能穿行，并在终端满足低速、对准航向的严苛对接条件，是海洋机器人规划与控制领域持续关注的问题。
+
+然而，将深度强化学习（Deep RL）应用于高保真水下航行器控制时，研究与工程实践中长期存在显著的\textbf{仿真吞吐瓶颈}。基于 ROS/Gazebo 的 UUV Simulator~\cite{manhaes2016uuv} 或基于虚幻引擎的 HoloOcean~\cite{potokar2022holoocean} 侧重于多传感器视觉/声学渲染与分布式通信，但在单机上仅能维持数倍实时速率（约 $10^1\text{--}10^2$ SPS）；即便剥离渲染、改用纯 Python/NumPy 实现 Fossen 六自由度方程~\cite{fossen2021handbook}，在单核 CPU 上每个包含 5 个子步的控制步也仅约 $3.1\times 10^3$ SPS，采集 $10^8$ 步强化学习经验需耗费近 9 小时。与此同时，在陆地腿式机器人与刚体控制领域，基于 GPU 并行与 XLA 编译的仿真范式（如 Isaac Gym~\cite{makoviychuk2021isaacgym}、Brax~\cite{freeman2021brax} 与 PureJaxRL~\cite{lu2022purejaxrl}）已证明可将环境步进、自动重置、网络推理与梯度更新融合至单一设备编译图，将训练周期从数天压缩至分钟级。但在水下 6-DOF 流体动力学与非定常涡街流场耦合方向，面向单卡 GPU 的开源纯 JAX 高保真基准套件仍较为稀缺。
+
+本工作直接脱胎于作者研究生阶段开发的遗留仓库 \texttt{daihuiao/gym\_dockauv}（分支 \texttt{e611(copy)\_jax}）。该早期代码尝试将 NumPy 版 REMUS 100 强化学习环境手工迁移至 JAX，虽在动力学方程层面保持了良好的物理直觉，但因混用三套旧版外部框架（Gymnax/Stoix/SB3）、存在动作量纲错配、双重自动重置覆盖与 Critic 价值裁剪窒息等 18 项深层缺陷，导致强化学习长期未能收敛而被搁置。在 2026 年，我们对该工程进行了彻底的代码审计、洁净室重构（Clean-Room Refactoring）与 v2 物理/算法/可视化全面升级，形成开源套件 \textbf{REMUS-JAX v2.0}~\cite{dai2026remusjax}。
+
+\begin{keybox}{本文贡献界定：学术/研究价值 vs. 系统工程价值}
+为避免夸大定位，本文遵循系统与基准论文（Systems \& Benchmarks Paper）的严谨口径，明确区隔两部分贡献：
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt,topsep=2pt]
+  \item \textbf{物理建模与实证研究贡献（Research / Benchmark Contributions）：}
+  (i) 提出基于 $C^1$ 三次 Hermite 流场插值与前向自动微分（\texttt{jax.jacfwd}）的 3D 非均匀时变海流完整物质导数求法，克服传统 Fossen 仿真器“均匀定常海流”近似，并量化了 v1/v2 物理保真度差异（24\,s 开环 RMS 偏差 $4.30\text{\,m}$）；
+  (ii) 构建包含 8 个标准化场景（含真实 Fossen 0.5/0.7 舵效、16 束 3D 声纳严苛对接与隐藏海流带噪 POMDP）的纯 JAX 水下基准套件；
+  (iii) 实证揭示了轻/重物理步进开销下 On-Policy PPO 与 Off-Policy SAC 的\textbf{墙钟速度反转拐点}（重物理下 SAC 以 $43.7\times$ 样本效率反超 PPO 墙钟耗时与回报），以及盲流 POMDP 下的 GRU 隐状态节能增益与横流帕累托非单调现象。
+  \item \textbf{系统架构与工程实践贡献（Systems / Engineering Contributions）：}
+  (i) 在单张 2017 年 Pascal 架构 GTX 1080 Ti 上达成 1,442 万 SPS 物理吞吐（$4,642\times$ 加速）与 124 万 SPS 端到端 PPO 吞吐；
+  (ii) 完整解剖并验证了从遗留科学计算代码向现代 JAX 0.6+ 迁移的 18 项典型陷阱、并行锁步崩塌修复策略与 63 项自动化数值/梯度回归测试；
+  (iii) 开源了自带 6-DOF 遥测、粒子流场与 16 束声纳三维斜距投影的交互式 Web 工作台，开箱可复现全部实验。
+\end{enumerate}
+\end{keybox}
+
+% ============================================================================
+\section{高保真 6-DOF AUV 动力学与自动微分海流建模}
+\label{sec:physics}
+
+\subsection{NED 坐标系下的 6-DOF Fossen 水动力学方程}
+
+遵循 SNAME 与 Fossen~\cite{fossen2021handbook} 标准记号，定义惯性北东地（NED）坐标系下的广义位姿向量 $\bm{\eta} = [x, y, z, \phi, \theta, \psi]^\top \in \mathbb{R}^6$（$z$ 向下为正）以及艇体坐标系下的广义速度向量 $\bm{\nu} = [u, v, w, p, q, r]^\top \in \mathbb{R}^6$。控制执行器实际状态为 $\bm{u}_{\text{act}} = [\delta_r, \delta_s, n]^\top$，分别表示垂直方向舵角、水平升降尾舵角（限幅 $\pm 30^\circ$）与推进器转速（任务指令范围 $0\text{--}600\text{\,RPM}$，物理限幅 $\pm 1525\text{\,RPM}$）。
+
+设局部海流在惯性系中的速度场为 $\bm{v}_c^n(\bm{p}, t) \in \mathbb{R}^3$，经由欧拉旋转矩阵 $\bm{R}_b^n(\bm{\Theta}) = \bm{R}_z(\psi)\bm{R}_y(\theta)\bm{R}_x(\phi)$ 投影至艇体系得 $\bm{v}_c^b = (\bm{R}_b^n)^\top \bm{v}_c^n$，令 $\bm{\nu}_c = [(\bm{v}_c^b)^\top, \bm{0}_3^\top]^\top$，则相对水流速度为 $\bm{\nu}_r = \bm{\nu} - \bm{\nu}_c$。REMUS 100 的六自由度运动学、动力学与一阶执行器伺服方程表示为：
+\begin{align}
+  \dot{\bm{\eta}} &= \bm{J}(\bm{\eta})\,\bm{\nu}, \label{eq:kinematics}\\
+  \bm{M}\dot{\bm{\nu}}_r + \bm{C}(\bm{\nu}_r)\bm{\nu}_r + \bm{D}(\bm{\nu}_r)\bm{\nu}_r + \bm{g}(\bm{\eta}) &= \bm{\tau}(\bm{\nu}_r, \bm{u}_{\text{act}}) + \bm{\tau}_{\text{lift}}(\bm{\nu}_r) + \bm{\tau}_{\text{cf}}(\bm{\nu}_r), \label{eq:dynamics}\\
+  \dot{\bm{u}}_{\text{act}} &= \bm{T}_u^{-1}\bigl(\bm{u}_{\text{cmd}} - \bm{u}_{\text{act}}\bigr), \label{eq:actuator}
+\end{align}
+其中总质量矩阵 $\bm{M} = \bm{M}_{RB} + \bm{M}_A \in \mathbb{R}^{6\times 6}$ 在初始化阶段直接求逆缓存 $\bm{M}^{-1}$ 以避免步内线性求解开销；科氏向心矩阵 $\bm{C}(\bm{\nu}_r) = \bm{C}_{RB}(\bm{\nu}_r) + \bm{C}_A(\bm{\nu}_r)$ 按 \texttt{remus100} 参考实现抑制了俯仰/偏航非线性 Munk 力矩交叉项；$\bm{D}(\bm{\nu}_r)$ 包含指数衰减低速阻尼与二次阻尼；$\bm{g}(\bm{\eta})$ 为重浮力与稳心恢复力矩（REMUS 100 长度 $L=1.6\text{\,m}$、直径 $D=0.19\text{\,m}$、中性浮力、重心位于浮心下方 $z_g=0.0196\text{\,m}$ 提供固有横纵稳性）；伺服时间常数 $\bm{T}_u = \mathrm{diag}(0.1, 0.1, 0.1)\text{\,s}$。由 $\dot{\bm{\nu}}_r = \dot{\bm{\nu}} - \dot{\bm{\nu}}_c$，艇体绝对加速度为：
+\begin{equation}
+  \dot{\bm{\nu}} = \dot{\bm{\nu}}_c + \bm{M}^{-1}\Bigl(\bm{\tau} + \bm{\tau}_{\text{lift}} + \bm{\tau}_{\text{cf}} - \bm{C}(\bm{\nu}_r)\bm{\nu}_r - \bm{D}(\bm{\nu}_r)\bm{\nu}_r - \bm{g}(\bm{\eta})\Bigr).
+  \label{eq:nu_dot}
+\end{equation}
+为兼顾向后兼容与物理精度的严谨对照，我们在 \texttt{RemusPhysParams} 中通过 5 个静态布尔开关同时维护 \textbf{v1 传统对齐模式}（与原 Fossen \texttt{remus100.py} 逐项一致）与 \textbf{v2 高保真模式}。
+
+\subsection{v2 高保真水动力学六大核心升级}
+\label{sec:physics_v2}
+
+在审查原始 \texttt{remus100.py} 与早期 \texttt{gym\_dockauv} 代码后，我们发现传统教学/强化学习版本存在 6 处影响强剪切涡街仿真真实性的物理简化，并在 v2 求解器中逐一升级：
+
+\paragraph{1. 基于 $C^1$ Hermite 插值与 \texttt{jax.jacfwd} 的完整 3D 海流物质导数}
+经典 Fossen 近似假设海流在空间均匀且时间定常（$\nabla_{\bm{p}}\bm{v}_c^n = \bm{0},\; \partial_t \bm{v}_c^n = \bm{0}$），仅在平面偏航运动下保留了 $\dot{\bm{\nu}}_c^{\text{v1}} = [r v_c^b,\; -r u_c^b,\; 0, 0, 0, 0]^\top$。但在圆柱后方的卡门涡街剪切层中，流速空间梯度与脱落频率引起的局部时变加速度不可忽略。对 $\bm{v}_c^b(t) = \bm{R}_b^n(\bm{\Theta}(t))^\top \bm{v}_c^n(\bm{p}(t), t)$ 求全时间导数，利用 $\dot{\bm{R}}_b^n = \bm{R}_b^n [\bm{\omega}^b]_\times$ 与 $\dot{\bm{p}} = \bm{R}_b^n \bm{v}^b$，可得严格的艇体系海流物质加速度：
+\begin{equation}
+  \dot{\bm{v}}_c^b = (\bm{R}_b^n)^\top \!\left(\frac{\partial \bm{v}_c^n}{\partial t} + \bigl(\nabla_{\bm{p}}\bm{v}_c^n\bigr)\bigl(\bm{R}_b^n \bm{v}^b\bigr)\right) - \bm{\omega}^b \times \bm{v}_c^b.
+  \label{eq:material_deriv}
+\end{equation}
+若流场仅采用双线性插值，其空间导数在网格线上存在跳跃不连续。为此，我们在 \texttt{flow.py} 中将 v2 流场采样升级为\textbf{空间与周期时间上的 $C^1$ 基数（Cardinal）三次 Hermite 插值}，并在 $z=0$ 附近以 $\sqrt{z^2 + \epsilon^2} - \epsilon$（$\epsilon=10^{-4}\text{\,m}$）光滑衔接深度衰减项 $\exp(-0.025|z|)$，叠加上温和垂向内波调制 $w_c = 0.06\sin(0.18 x - 0.12 t)\cos(0.15 y)$。由此，直接对连续时间采样函数施加前向自动微分 \texttt{jax.jacfwd(..., argnums=(1, 2))}，即可零手工推导地获得任意空间点与时刻处连续、精确的 $3\times 3$ 空间雅可比 $\nabla_{\bm{p}}\bm{v}_c^n$ 与时间偏导 $\partial_t \bm{v}_c^n$。在均匀定常平面流特例下，式~\eqref{eq:material_deriv} 自动退化回 $[r v_c^b, -r u_c^b, 0]^\top$；跨圆柱边界时对 $\dot{\bm{v}}_c^b$ 施以 $\pm 15\text{\,m/s}^2$ 温和限幅以保证数值稳健。
+
+\paragraph{2. 5 子步 15 维全耦合经典 RK4 积分器}
+v1 采用半隐式欧拉法（$\Delta t = 0.02\text{\,s}$，每 $0.1\text{\,s}$ 动作含 5 子步），且在 5 个子步内冻结初始测得的海流向量。v2 将 $(\bm{\eta}, \bm{\nu}, \bm{u}_{\text{act}}) \in \mathbb{R}^{15}$ 打包为耦合常微分方程组，在 \texttt{jax.lax.fori\_loop} 内执行 5 子步经典四阶 Runge--Kutta（RK4）积分；4 个 RK4 阶段 $(k_1, k_2, k_3, k_4)$ 通过 \texttt{jax.lax.scan} 依次在绝对时刻 $t + c_j \Delta t$ 与中间位姿处\textbf{实时重采流场及物质导数}。单元测试验证其相对 128 子步参考解呈现严格 $O(\Delta t^4)$ 收敛阶，相对独立 float64 解析参照器误差 $< 4\times 10^{-6}$。
+
+\paragraph{3. 螺旋桨相对水速进速（Relative Advance Velocity）}
+原版 \texttt{remus100.py} 使用对地合速度 $\|\bm{\nu}_{1:3}\|$ 计算螺旋桨进速 $V_a = 0.944\,U$，在强逆流悬停（对地速度接近 0 但相对水速较大）或强顺流漂移时会显著高估/低估推力。v2 修正为相对艇体纵向水速 $V_a = 0.944\max(u_r, 0)$，使推力随相对来流自然衰减，直接还原水下逆流巡航的推力物理特性。
+
+\paragraph{4. 严格 NED 右手定则水平尾舵俯仰力矩}
+在 NED 坐标系中，水平尾舵位于尾部 $x_s = -a < 0$，正舵角 $\delta_s > 0$（舵后缘向下）产生向上升力 $Z_s = -\frac{1}{2}\rho(u_r^2 + w_r^2) A_s C_{L,\delta_s}\delta_s < 0$。由力矩叉乘 $(\bm{r}_s \times \bm{F}_s)_y = -x_s Z_s$，应产生低头力矩（$\tau_5 < 0$）。原版代码写成 $+x_s Z_s$ 导致俯仰舵极性反转。v2 修正为 $\tau_5 = -x_s Z_s$，并在 \texttt{pid.py} 中根据 \texttt{right\_hand\_pitch} 标志自动同步翻转俯仰 PID 极性。
+
+\paragraph{5. 20 中点精确 3D 横流阻力条带积分}
+原版 21 端点均匀求和将积分有效长度放大至 $1.05 L$，且忽略了垂向升沉/俯仰横流阻力。v2 采用精确 20 中点矩形求积（$x_k = (k + \tfrac{1}{2})\Delta x - L/2,\; \Delta x = L/20$），同时计算水平条带速 $v_k = v_r + x_k r_r$ 与垂向条带速 $w_k = w_r - x_k q_r$：
+\begin{equation}
+  Y_h = \sum_{k=0}^{19} dY_k,\quad N_h = \sum_{k=0}^{19} x_k dY_k,\quad
+  Z_h = \sum_{k=0}^{19} dZ_k,\quad M_h = \sum_{k=0}^{19} (-x_k) dZ_k,
+\end{equation}
+严格满足有效长度比 $1.0000$ 与耗散条件 $\bm{\tau}_{\text{cf}}^\top \bm{\nu}_r < 0$。
+
+\paragraph{6. 真实 Fossen（2021）原始舵效与 D2Q9 TRT LBM 流场}
+旧工程为降低控制难度将舵面升力系数放大约 6 倍至 $(C_{L,\delta_r}, C_{L,\delta_s}) = (3.0, 4.0)$。v2 保留同舵效对照档的同时，新增完全无人工增益的真实 Fossen 原始舵效场景 $(0.5, 0.7)$（此时 AUV 转弯半径显著增大至 $4\text{--}6\text{\,m}$，更贴近真实海试特性）。背景卡门涡街由纯 JAX 编写的 D2Q9 双松弛时间（TRT）格子玻尔兹曼求解器~\cite{kruger2017lbm}生成：采用 Zou--He 速度入口（$U_\infty=0.55\text{\,m/s}, Re=200$）、圆柱半格反弹、零梯度出口与周期上下边界，在 $520\times 360$ 网格上自动检测尾流横向动量过零周期并采样 64 帧（覆盖两个完整脱落周期，$\Delta t_{\text{frame}}=1.84\text{\,s}$），在 GTX 1080 Ti 上仅需 \textbf{76.96\,s} 完成生成并缓存为 \texttt{flow.npz}。
+
+\begin{table}[t]
+\centering
+\caption{v1 6-DOF JAX 动力学（\texttt{float32}）与独立双精度 NumPy 参考求解器（\texttt{float64}）在 6 组推力/舵效工况下的最大绝对误差对比（5 子步耦合演进后全状态向量）。}
+\label{tab:oracle}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+工况 & 机动舵效 $+420$ & 机动舵效 $0$ & 机动舵效 $-300$ & Fossen $+420$ & Fossen $0$ & Fossen $-300$ \\
+\midrule
+最大绝对误差 & $3.21\times 10^{-5}$ & $1.47\times 10^{-7}$ & $7.62\times 10^{-6}$ & $3.21\times 10^{-5}$ & $3.47\times 10^{-7}$ & $7.62\times 10^{-6}$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% ============================================================================
+\section{纯 JAX 系统架构与工程排错复盘}
+\label{sec:engineering}
+
+本节面向系统研究者与工程开发者，系统记录我们如何将一套长期无法收敛的遗留仿真仓库改造成千万级 SPS 的洁净纯 JAX 系统。
+
+\subsection{2024 遗留工程 18 项根因解剖（Postmortem）}
+
+对原仓库 \texttt{daihuiao/gym\_dockauv}（\texttt{e611(copy)\_jax}）的逐行审计发现，其早期手写的 6-DOF 动力学公式本身在 128 组随机双精度验证中误差为 $0.0$（且已正确使用 \texttt{lax.fori\_loop} 与无状态 dataclass），但外围环境接口与 RL 管线中潜伏着 \textbf{7 项 P0 级、9 项 P1 级与 2 项 P2 级缺陷}，直接锁死了训练收敛：
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt,topsep=2pt]
+  \item \textbf{舵角指令量纲放大 19.1$\times$（P0）：} 旧动作映射直接输出 $[-10, 10]\text{\,rad}$，而物理限幅仅 $\pm \pi/6 \approx \pm 0.524\text{\,rad}$，导致神经网络策略输出稍离零点即永久打满死舵，丧失细粒度航向调节能力。
+  \item \textbf{双重 AutoReset 覆盖终态观测（P1）：} 仓库同时耦合 Gymnax 与 Stoix 两层包装器并各自执行自动重置，导致超时截断（timeout）时 Critic 用下一回合的起点观测进行自举，污染整个 GAE 价值估计。
+  \item \textbf{高回报下 Critic 价值裁剪窒息（P1）：} 目标达成奖励高达 $+400$，未缩放回报配合默认 \texttt{clip\_vloss=True}（\texttt{v\_clip=0.2}）导致 Critic 梯度被裁剪锁死；旧训练日志中曾出现 \texttt{vloss} 从 $855$ 骤降至 $0.0000$ 的伪收敛假象，而策略并未学会避流。
+  \item \textbf{洋流查表越界回绕与开关失效（P1）：} 逐轴 $O(N)$ 求和定位在越界时返回索引 $-1$，直接读取对岸海流；\texttt{current\_on=False} 未接入采样路径导致静水对照失效；时变流场时间索引写死且碰撞判定恒为 \texttt{False}。
+  \item \textbf{API 破坏与可变状态污染（P0）：} 导入环境即强制读取缺失的本地 \texttt{karmen\_520\_360.pkl}；\texttt{jax.tree\_map} 在 JAX 0.6+ 已移除；PID 积分项写入 \texttt{self} 属性在 \texttt{jit/vmap} 下串扰；几何类对不可变 JAX 数组原地切片赋值报错；\texttt{Tzyx} 俯仰角接近 $\pm 90^\circ$ 时无保护除零。
+  \item \textbf{仓库臃肿与依赖失配（P2）：} 直接内嵌 Gymnax（56 文件）、Stoix（202 文件）与 SB3（65 文件）源码，依赖清单仍指向旧版 Gym/Torch。
+\end{enumerate}
+
+\subsection{现代纯 JAX 系统架构设计}
+
+REMUS-JAX 采用零外部 RL 框架的轻量洁净室架构（核心库 10 个模块、合计约 2,100 行代码），遵循五项核心工程准则：
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt,topsep=2pt]
+  \item \textbf{显式不可变状态与纯函数签名：} 环境状态 \texttt{EnvState}、物理参数 \texttt{RemusPhysParams}、流场 \texttt{FlowField}、PID 积分器 \texttt{PIDState} 与训练器 \texttt{Runner} 全部基于 \texttt{flax.struct.dataclass} 定义，零全局状态与隐式文件 I/O，所有随机性通过显式 \texttt{PRNGKey} 拆分传递（单元测试开启 \texttt{jax.debug\_key\_reuse(True)} 严格验真）。
+  \item \textbf{静态形状与零分支动态分配：} 多障碍物统一编码为固定形状张量 \texttt{obstacles\_xyr} $\in \mathbb{R}^{4\times 3}$（未激活槽位半径置 $-1$），使碰撞判定与 16 束三维声纳光线追踪在 \texttt{jit+vmap} 下保持静态内存布局。
+  \item \textbf{单次自动重置与真终止优先：} \texttt{step()} 在重置前将物理后继状态写入 \texttt{info['terminal\_obs']}，严格区分吸收态真终止（到达、越界、碰撞、姿态超限，\texttt{terminated=True}，清零自举）与时间上限截断（\texttt{truncated=True}，使用 \texttt{terminal\_obs} 估计末值并截断 GAE 迹）。
+  \item \textbf{按块编译执行（Chunked Device Scan）：} PPO 与 SAC 均将连续多次采样与梯度更新封装在单个 \texttt{@jax.jit} 化的 \texttt{jax.lax.scan}（\texttt{train\_chunk} / \texttt{sac\_train\_chunk}）中，主机仅在每块结束时异步取回轻量标量指标，彻底消除 Python 循环与主机-设备同步开销。
+  \item \textbf{Pascal 旧卡工程适配：} 针对 Windows 宿主上无原生 JAX CUDA 轮子且 CUDA 13 放弃 Pascal \texttt{sm\_61} 支持的现状，在独立 WSL2 容器中部署 Linux \texttt{jax[cuda12]==0.6.2}，\texttt{XLA\_PYTHON\_CLIENT\_PREALLOCATE} 设为 \texttt{false} 并配合 \texttt{nice -n 10} 实现稳定、零冲突的 GPU 加速。
+\end{itemize}
+
+\subsection{强耦合流体环境中的 RL 实战调优经验}
+\label{sec:rl_lessons}
+
+在 GTX 1080 Ti 上推进全部 8 个场景收敛的过程中，我们总结出四条具有普遍迁移价值的强化学习工程经验：
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt,topsep=2pt]
+  \item \textbf{回报缩放与关闭价值裁剪：} 配合 $+400$ 到达奖与 $-120$ 碰撞惩罚，采用 \texttt{reward\_scale=0.02} 将单回合尺度压缩至 $[-5, +10]$ 区间，并设定 \texttt{clip\_vloss=False}、\texttt{min\_lr\_ratio=0.05} 与 \texttt{log\_std} $\in [-3.0, 0.5]$，直接将 Critic \texttt{value\_loss} 稳定压低至 $10^{-3}$ 量级。
+  \item \textbf{打破确定性并行锁步崩塌（Parallel Lockstep Collapse）：} 在 \texttt{physics\_v2\_matched} 上我们观察到极具代表性的崩塌现象——训练到第 136 轮已达 100\% 成功率，但在第 186 轮突然全批次掉回 0\%。根因在于 512 个并行环境起点与流场完全一致，在 v2 相对进速推力模型的“逆流临界悬崖”附近，策略只要试探性略降转速，512 条轨迹便同步被水流冲失目标，批内正样本瞬间归零。在\textbf{仅训练期}引入温和的起终点圆盘微扰（\texttt{start\_radius=1.5\,m, goal\_radius=0.5\,m}，而配对评估仍 100\% 使用原版确定性起终点）与时变场景随机相位（\texttt{random\_flow\_phase=True}），彻底根治了锁步崩塌。
+  \item \textbf{长回合稀疏终态的信用分配：} 在 \texttt{physics\_v2\_fossen}（最大步数 1200）与 \texttt{sonar\_docking\_3d}（三条件严苛对接门）中，原始 \texttt{num\_rollout\_steps=128, gamma=0.99} 会导致单次截断视野仅覆盖不到 $1/6$ 个回合且终端奖励衰减过快（$0.99^{400}\approx 0.018$）。提升至 \texttt{num\_rollout\_steps=256, gamma=0.995}（$0.995^{400}\approx 0.135$）并适度提高熵系数至 \texttt{0.005--0.01}，使两个高难度场景稳定突破至 100\% 成功率。
+  \item \textbf{帕累托延续（Pareto Continuation）：} 在横流环境中从零随机探索高能耗惩罚权重（$w_{\text{thruster\_sq}} \ge 0.70$）时，策略极易陷入“关停螺旋桨零能耗漂流出界”的局部极小值。以已收敛锚点策略（$w=0.06$）热启动并重置探索方差（\texttt{log\_std=-0.8}）进行延续微调，使全部 7 档权重均保持 100\% 可行。
+\end{enumerate}
+
+% ============================================================================
+\section{多范式纯 JAX 强化学习算法与 8 场景基准套件}
+\label{sec:algo_bench}
+
+\subsection{三种全编译 GPU 强化学习算法}
+
+为在同一套物理仿真器上开展公平的算法与表征对照，我们在 \texttt{ppo.py} 与 \texttt{sac.py} 中实现了三种纯 JAX 算法，均共享统一的确定性评估接口 \texttt{evaluate\_policy}（输出完全一致的指标与轨迹 JSON）：
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt,topsep=2pt]
+  \item \textbf{MLP-PPO：} 遵循 PureJaxRL 范式~\cite{lu2022purejaxrl,schulman2017ppo}，双塔正交初始化 $(128, 128)$ \texttt{tanh} 网络，在线维护 \texttt{RunningMeanStd} 观测归一化，动作采用 Tanh-Squashed 高斯分布并直接存储潜变量 \texttt{latent} 以精确计算雅可比修正对数概率（彻底规避 $\mathrm{atanh}(\pm 1)$ 数值爆炸），策略熵采用重参数化蒙特卡洛估计。
+  \item \textbf{Recurrent GRU-PPO：} 面向部分可观测盲流任务，构建三段式循环网络：\texttt{Dense(128)} 编码层后接 \texttt{GRUCell(128)} 与双塔 \texttt{ActorCritic(128, 128)}。在 rollout 阶段，超时截断先使用当前隐状态自举末值，随后经 \texttt{reset\_hidden} 函数按 \texttt{done} 掩码清零下一回合隐状态；在 SGD 阶段将轨迹切分为长度为 16 的连续序列块并保存块首隐状态 $h_0$，在 \texttt{\_gru\_sequence} 扫描回放中于块内回合边界精确清零隐状态，防止跨回合记忆泄漏。
+  \item \textbf{Pure-JAX SAC：} 依据最大熵离线策略框架~\cite{haarnoja2018sac}，采用 $(256, 256)$ \texttt{SiLU + LayerNorm} Actor 与 Twin-Critic（$Q_1, Q_2$ 及 Polyak $\tau=0.005$ 目标网络），自适应熵温度 $\alpha$（目标熵 $-\dim(\mathcal{A})=-3$）。核心组件为驻留 GPU 显存的 \textbf{262,144 容量环形经验回放池}（占用不足 50\,MB 显存），以 64 并行环境每步采集 64 条样本并执行 16 次批量 256 的梯度更新（UTD 比 $1/4$），且在软 Bellman 目标中仅对 \texttt{terminated} 清零自举而保留 \texttt{truncated} 自举，从源头杜绝离线策略的截断偏差。
+\end{itemize}
+
+\subsection{八大标准化基准场景}
+
+所有场景统一定义于 \texttt{env.py}，默认起点 $(0, -10, 0)\text{\,m}$、目标 $(0, 10, 0)\text{\,m}$、初始航向 $0.49\pi\text{\,rad}$、单步 $\Delta t_{\text{step}}=0.1\text{\,s}$。基础观测向量为 22 维（归一化目标距离/俯仰/偏航误差、机体速度、姿态、角速度、体坐标海流、位置与目标）；启用三维声纳后自动扩展至 38 维（追加 16 束归一化斜距：水平 $[-75^\circ, +75^\circ]$ 均匀 12 束 + 仰角 $\pm 15^\circ$ 上下各 2 束，最大测距 $15\text{\,m}$）。八大场景覆盖四个渐进维度：
+\begin{enumerate}[leftmargin=1.6em,itemsep=1pt,topsep=2pt]
+  \item \textbf{v1 基础组（4 场景）：} \texttt{steady\_karman}（稳态卡门涡街）、\texttt{unsteady\_karman}（时变涡街，训练随机相位）、\texttt{no\_current}（静水对照）、\texttt{domain\_rand}（起终点 3\,m 圆盘随机泛化）。
+  \item \textbf{v2 物理对照与真实舵效组（2 场景）：} \texttt{physics\_v2\_matched}（全套 v2 物理 + 3.0/4.0 舵效，与 v1 严格 A/B 对照）；\texttt{physics\_v2\_fossen}（全套 v2 物理 + 真实 Fossen 0.5/0.7 舵效 + 3D 海流调制，域界 $[32, 24, 20]\text{\,m}$、步限 1200）。
+  \item \textbf{三维声纳多柱严苛对接（\texttt{sonar\_docking\_3d}）：} 在上游大圆柱 $(-13, 0, R=4)$ 之外，沿自然航路增设两根走廊立柱 $(1.8, -2.2, R=1.4)$ 与 $(5.2, 3.2, R=1.5)$，并强制执行三条件严苛对接门：进入容差 $\Delta d \le 1.2\text{\,m}$ 时\textbf{必须同时满足}合速度 $\|\bm{\nu}_{1:3}\| \le 0.70\text{\,m/s}$ 与航向对准 $|\mathrm{ssa}(\psi - \pi/2)| \le 40^\circ$。
+  \item \textbf{Sim2Real 盲流 POMDP（\texttt{pomdp\_blind\_current}）：} 置零观测槽 13--15 彻底隐藏海流传感器读数，对速度、姿态、角速度与位置观测注入 $\sigma=0.015$ 高斯传感器噪声，并叠加时变随机相位卡门涡街，对比循环 GRU-PPO 与无记忆 MLP-PPO。
+\end{enumerate}
+
+% ============================================================================
+\section{实验结果与深度实证分析}
+\label{sec:experiments}
+
+全部基准测试、训练与 128 回合配对评估均在单张 NVIDIA GeForce GTX 1080 Ti（11\,GB 显存，驱动 \texttt{582.28}，WSL2 Ubuntu 24.04，\texttt{jax[cuda12]==0.6.2}，\texttt{flax==0.10.7}，\texttt{optax==0.2.9}）上完成，且 63 项单元与回归测试全部通过。
+
+\subsection{GPU 并行吞吐压测（$4,642\times$ 加速）}
+
+图~\ref{fig:scaling} 与表~\ref{tab:bench} 给出了从 1 到 4,096 并行环境的稳态吞吐（SPS）扩展规律。所有计时均将首次 XLA 编译时间独立分离，预热后等待设备异步完成并取三次重复中位数。
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_scaling_benchmark.pdf}
+  \caption{GTX 1080 Ti 与 CPU 并行吞吐扩展压测。（a）对数坐标下从 1 到 4,096 并行环境的稳态 SPS 曲线，纯物理步进与全环境 rollout 在 16 至 4,096 环境间呈近线性扩展，峰值分别达 14.42M SPS 与 10.09M SPS；（b）仿真 1 亿步所需墙钟时间对比，单核 NumPy 需 8.94 小时，而 JAX GPU 纯物理仅需 6.9 秒，端到端 PPO 仅需 80.8 秒。}
+  \label{fig:scaling}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{不同后端与任务口径下的稳态吞吐（SPS）、相对单核 NumPy 加速比与首次 XLA 编译耗时实测。}
+\label{tab:bench}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+任务与后端 & 硬件设备 & 并行环境数 & 首次编译 (s) & 稳态吞吐 (SPS) & 相对 NumPy 加速 & $10^8$ 步耗时 \\
+\midrule
+NumPy 6-DOF Physics & CPU (1 thread) & 1 & --- & $3,107$ & $1.0\times$ & $8.94\text{\,h}$ \\
+JAX CPU Physics & CPU (multi-core) & 64 & $0.268$ & $985,971$ & $317.3\times$ & $101.4\text{\,s}$ \\
+JAX CPU Rollout & CPU (multi-core) & 256 & $0.979$ & $289,673$ & $93.2\times$ & $345.2\text{\,s}$ \\
+\midrule
+JAX GPU Physics & GTX 1080 Ti & 1,024 & $0.890$ & $3,327,650$ & $1,070.9\times$ & $30.1\text{\,s}$ \\
+\textbf{JAX GPU Physics} & \textbf{GTX 1080 Ti} & \textbf{4,096} & \textbf{0.692} & \textbf{14,422,923} & \textbf{4,641.8$\times$} & \textbf{6.9\,s} \\
+\textbf{JAX GPU Rollout} & \textbf{GTX 1080 Ti} & \textbf{4,096} & \textbf{2.513} & \textbf{10,094,186} & \textbf{3,248.6$\times$} & \textbf{9.9\,s} \\
+JAX GPU End-to-End PPO & GTX 1080 Ti & 1,024 & $5.556$ & $787,001$ & $253.3\times$ & $127.1\text{\,s}$ \\
+\textbf{JAX GPU End-to-End PPO} & \textbf{GTX 1080 Ti} & \textbf{2,048} & \textbf{6.072} & \textbf{1,237,417} & \textbf{398.2$\times$} & \textbf{80.8\,s} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+值得注意的是，在单环境（\texttt{envs=1}）下，GPU 因核函数启动延迟吞吐仅 $2,670$ SPS，略低于单核 NumPy；但随着 \texttt{vmap} 批大小提升，Pascal GPU 的 3,584 个 CUDA 核心迅速饱和，至 4,096 并行环境时释放出 $4,642\times$ 加速，且首次 XLA 编译仅需 $0.69\text{--}6.07\text{\,s}$。即便是包含 20 次流场重采与前向自动微分物质导数的 v2 重物理求解器，在 512 并行环境下端到端 PPO 仍保持约 $1.22\times 10^5$ SPS（单次 3,277 万步完整训练仅 4.5 分钟）。
+
+\subsection{物理 v1 vs. v2 开环与闭环 A/B 对照}
+
+图~\ref{fig:ab} 展示了相同 24\,s 开环激励（正弦操舵 + 余弦调速）下 v1 与 v2（同为 3.0/4.0 舵效）在稳态卡门涡街中的演进差异。由于 v2 纳入了强剪切区对流海流加速度 $(\nabla \bm{v}_c)(\bm{R}\bm{v}^b)$、相对水速推进器推力以及精确 20 中点 3D 横流阻力，两者在 24\,s 内轨迹位置偏差持续放大，RMS 误差达 \textbf{4.3042\,m}、峰值误差达 \textbf{6.3266\,m}（约为 AUV 艇长 $L=1.6\text{\,m}$ 的 4 倍）。这直接证实：在涡街等非均匀强剪切流场中，忽略物质导数与相对进速会导致严重的动力学失真。闭环训练方面，在相同舵效下，v1 与 v2 PPO 均达到 100.0\% 成功率，且 v2 策略在更真实物理下收敛至更短、更节能的轨迹（245.0 步 / $82.35\text{\,M}$ vs. v1 的 270.0 步 / $91.66\text{\,M}$）。
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_physics_v1_v2_ab.pdf}
+  \caption{相同开环控制指令（24\,s）下物理求解器 v1 与 v2 的定量 A/B 对比。（a）卡门涡街涡量场中的空间轨迹分岔，末态位置偏差达 5.86\,m；（b）三维位置误差曲线（RMS = 4.30\,m，Max = 6.33\,m）与累计 $\Sigma n^2$ 差值演进。}
+  \label{fig:ab}
+\end{figure}
+
+\subsection{八大基准场景 128 回合大满贯结果与轨迹机制解析}
+
+表~\ref{tab:main_results} 汇总了全部 8 个场景下各策略的 128 回合配对评估指标（所有对比策略严格共享相同的 128 组初始状态批次），图~\ref{fig:traj} 可视化了最具挑战性的两个 v2 场景轨迹。
+
+\begin{table}[t]
+\centering
+\caption{全部 8 个基准场景在 GTX 1080 Ti 上的 128 回合配对评估总表。$\Sigma n^2$ 为回合累计转速平方和（单位 $10^6\text{\,RPM}^2$，二次推进能耗代理），助力为平均对地速度与洋流点积 $\overline{\bm{v}\cdot\bm{v}_c}$（$\text{m}^2/\text{s}^2$）。粗体为各场景最优策略。}
+\label{tab:main_results}
+\resizebox{\textwidth}{!}{%
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrrl@{}}
+\toprule
+场景 & 策略 & 成功率 & 回报 & 步数 & $\Sigma n^2$ (M) & 助力 & 训练耗时 & 关键失败/对比说明 \\
+\midrule
+\multirow{4}{*}{\texttt{steady\_karman} (v1)}
+  & \textbf{PPO} & \textbf{100.0\%} & \textbf{478.73} & \textbf{252.0} & \textbf{85.03} & $+0.3212$ & 57.1\,s & 较 PID@600 省 $\Sigma n^2$ 24.2\% \\
+  & SAC & 100.0\% & 476.47 & 284.0 & 85.60 & $+0.3034$ & 268.0\,s & 仅用 1.05M 步（少 $31\times$） \\
+  & PID@600 / 450 & 100\% / 100\% & 470.1 / 448.3 & 326 / 639 & 112.2 / 126.5 & $+0.259 / +0.097$ & --- & PID@300 100\% 超时 \\
+  & 静水 PPO 迁入消融 & 0.0\% & $-207.74$ & 526.0 & 9.28 & $+0.3244$ & --- & 100\% 越界，证非平凡借势 \\
+\midrule
+\multirow{2}{*}{\texttt{unsteady\_karman} (v1)}
+  & \textbf{PPO} & \textbf{100.0\%} & \textbf{471.66} & \textbf{319.0} & \textbf{108.32} & $+0.0331$ & 70.7\,s & 128 随机相位 100\%（477.7） \\
+  & PID@600 / 450 & 100\% / 100\% & 471.2 / 447.7 & 321 / 647 & 110.4 / 128.1 & $+0.071 / +0.091$ & --- & 静水迁入消融 0.0\% \\
+\midrule
+\multirow{2}{*}{\texttt{no\_current} (v1)}
+  & PPO & 100.0\% & 483.85 & 226.0 & 75.09 & $0.0000$ & 54.7\,s & 贴近 PID@600 理论直航 \\
+  & PID@600 / 450 & 100\% / 100\% & 485.0 / 484.9 & 221 / 292 & 74.4 / 56.2 & $0.0000$ & --- & Random 成功率 18.8\% \\
+\midrule
+\multirow{2}{*}{\texttt{domain\_rand} (v1)}
+  & \textbf{PPO} & \textbf{100.0\%} & \textbf{479.59} & \textbf{254.0} & \textbf{85.70} & \textbf{+0.3367} & 55.1\,s & 3\,m 随机圆盘泛化 \\
+  & PID@600 / 450 & 100\% / 100\% & 470.4 / 449.2 & 328 / 641 & 112.9 / 126.8 & $+0.257 / +0.098$ & --- & 较 PID@600 省电 24.1\% \\
+\midrule
+\multirow{2}{*}{\texttt{physics\_v2\_matched}}
+  & \textbf{PPO} & \textbf{100.0\%} & \textbf{479.41} & \textbf{245.0} & \textbf{82.35} & \textbf{+0.3452} & 262.8\,s & 较 PID@600 省电 14.5\% \\
+  & PID@600 / 450 & 100\% / 100\% & 477.3 / 450.2 & 282 / 665 & 96.3 / 131.7 & $+0.306 / +0.130$ & --- & PID@300 100\% 越界 \\
+\midrule
+\multirow{4}{*}{\texttt{physics\_v2\_fossen}}
+  & \textbf{Pure-JAX SAC} & \textbf{100.0\%} & \textbf{481.42} & \textbf{254.0} & \textbf{79.00} & \textbf{+0.3406} & \textbf{320.5\,s} & \textbf{1.05M 步，墙钟与回报双冠} \\
+  & PPO & 100.0\% & 479.92 & 262.0 & 80.05 & $+0.3178$ & 374.8\,s & 45.88M 步，快过 PID@450 4.43$\times$ \\
+  & PID@450 & 100.0\% & 397.26 & 1160.0 & 231.96 & $+0.0708$ & --- & 大幅被吹偏，耗能近 3$\times$ \\
+  & PID@600 & 0.0\% & $-380.77$ & 924.0 & 327.42 & $+0.2991$ & --- & 转弯半径过大，100\% 越界 \\
+\midrule
+\multirow{3}{*}{\texttt{sonar\_docking\_3d}}
+  & \textbf{38-D Sonar PPO} & \textbf{100.0\%} & \textbf{460.10} & \textbf{314.0} & \textbf{82.28} & \textbf{+0.2796} & 269.6\,s & 较 PID@450 快 2.69$\times$、省电 51.1\% \\
+  & PID@450 & 100.0\% & 390.58 & 845.0 & 168.17 & $+0.0963$ & --- & 圈内徘徊 129 步才对准航向 \\
+  & PID@600 & 0.0\% & $-79.34$ & 112.0 & 35.10 & $+0.8066$ & --- & 第 112 步 100\% 撞毁于立柱 \\
+\midrule
+\multirow{4}{*}{\texttt{pomdp\_blind\_current}}
+  & \textbf{GRU-PPO} & \textbf{100.0\%} & \textbf{474.64} & \textbf{275.2} & \textbf{87.96} & \textbf{+0.2359} & 798.3\,s & 较 MLP-PPO 省电 8.1\% \\
+  & MLP-PPO（无记忆） & 100.0\% & 471.95 & 288.4 & 95.75 & $+0.2064$ & 378.8\,s & 依赖大转速硬抗未知扰动 \\
+  & PID@600 & 100.0\% & 461.69 & 395.9 & 137.32 & $+0.1028$ & --- & 能耗较 GRU-PPO 高 56.1\% \\
+  & PID@450 & 39.8\% & 149.79 & 939.8 & 187.37 & $+0.0652$ & --- & 60.2\% 相位下超时失败 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_vortex_and_sonar_trajectories.pdf}
+  \caption{高难 v2 场景轨迹对比（背景为真实 LBM 卡门涡街涡量场 $\omega_z$）。（a）真实 Fossen $(0.5, 0.7)$ 舵效场景：PID@600 因转弯半径过大擦过目标点后绕飞越界（红叉），PID@450 需 1,160 步勉强爬回；SAC 与 PPO 则主动提前预留偏航提前量，借涡街剪切走廊 254--262 步直达目标；（b）三维 16 束声纳严苛对接：PID@600 于第 112 步径直撞上走廊立柱，38 维声纳 PPO 借助前向 16 束实时测距（图中展示第 120 步真实三维投影扇面）优雅绕柱并在末段减速对准 $90^\circ\pm 40^\circ$ 对接门。}
+  \label{fig:traj}
+\end{figure}
+
+从图~\ref{fig:traj} 与消融数据可观察到两项极具物理直观的现象：
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt,topsep=2pt]
+  \item \textbf{涌现式涡街借势（Emergent Vortex Riding）：} 静水训练的 100\% PPO 迁入卡门涡街后成功率骤降至 \textbf{0.0\%}（100\% 越界），证明在强横流下仅凭局部航向追逐无法生存。而在涡街中训练的 PPO/SAC 策略自发演化出“初期顺流加速切入低阻/顺流通道、中后段大提前角抗流切入目标”的 S 型最优航路；在真实 Fossen 舵效下，SAC 与 PPO 比 PID@450 分别提速 \textbf{4.57$\times$} / \textbf{4.43$\times$} 并节省 \textbf{65.9\%} / \textbf{65.5\%} 二次能耗。
+  \item \textbf{主动声纳绕障与终端制动对准：} 在 \texttt{sonar\_docking\_3d} 中，无感知能力的 PID@600 在第 112 步直接撞毁于二号走廊立柱；PID@450 虽侥幸贴边绕过，但在目标 1.2\,m 圈内逆流悬停了 129 步才偶然满足 $90^\circ\pm 40^\circ$ 航向门。38 维声纳 PPO 则在距离立柱数米外即根据 16 束斜距平滑右绕，进入目标附近主动降速并调整艇首向北，314 步一次性干净入坞。
+\end{itemize}
+
+\subsection{核心发现：轻/重物理下的 SAC 与 PPO 墙钟速度反转拐点}
+
+在纯 JAX 强化学习社区中，业界普遍默认“GPU 上 On-Policy PPO 永远比 Off-Policy SAC 快”。图~\ref{fig:sac_ppo} 的双场景对照实验给出了一个精细的定量修正：
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt,topsep=2pt]
+  \item \textbf{轻物理区（\texttt{steady\_karman}，v1 欧拉）：} 单步物理极廉价，512 环境 PPO 仅需 \textbf{59.6\,s} 即刷完 3,277 万步并收敛（回报 $477.7$）；而 SAC 虽仅需 \textbf{105 万步}（样本效率高 \textbf{31.2$\times$}），但因单步包含 16 次批量 256 的 Twin-Q 梯度更新，墙钟耗时为 268.0\,s——\textbf{轻物理下 PPO 赢下墙钟时间}。
+  \item \textbf{重物理区（\texttt{physics\_v2\_fossen}，v2 RK4 + \texttt{jacfwd} + 0.5/0.7 舵效）：} 每步包含 20 次三次 Hermite 采样与自动微分物质导数，仿真器成本上升约 6 倍，同时真实小舵效拉长了探索周期（PPO 需 4,588 万步、耗时 \textbf{374.8\,s}）。此时，Pure-JAX SAC 仍仅用 \textbf{105 万步}（样本效率高达 \textbf{43.7$\times$}），环境步进占比极低，仅用 \textbf{320.5\,s} 就率先收敛，且最终策略在回报（$481.42$ vs. $479.92$）、航时（254 vs. 262 步）与能耗（$79.00\text{\,M}$ vs. $80.05\text{\,M}$）上全面反超 PPO！
+\end{itemize}
+这一\textbf{墙钟速度反转拐点（Wall-Clock Crossover）}清晰地表明：随着物理仿真保真度向高阶积分与 CFD 耦合迈进，纯 JAX 驻留显存经验池的 Off-Policy SAC 将从“仅省样本”演变为“连训练墙钟时间也更快”的优选方案。
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_sac_vs_ppo_crossover.pdf}
+  \caption{Pure-JAX SAC 与 PPO 在轻物理（左列）和重物理（右列）下的样本效率与墙钟时间对决。上排横轴为对数环境步数，SAC 在两场景下均以 1.05M 步收敛（$31\times\text{--}43.7\times$ 样本优势）；下排横轴为 GTX 1080 Ti 实际墙钟耗时，重物理下 SAC 实现了墙钟速度与最终回报的双重反超。}
+  \label{fig:sac_ppo}
+\end{figure}
+
+\subsection{盲流 POMDP 记忆增益与航时--能耗帕累托前沿}
+
+图~\ref{fig:pomdp_pareto} 呈现了另外两项实证分析：
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt,topsep=2pt]
+  \item \textbf{盲流 POMDP（图~\ref{fig:pomdp_pareto}a）：} 当完全隐藏海流读数并叠加 $\sigma=0.015$ 传感器噪声与随机涡街相位时，经典 PID@450 成功率骤降至 39.8\%。无记忆 MLP-PPO 虽能借助大转速勉强硬抗至 100\% 成功（平均能耗 $95.75\text{\,M}$），而循环 GRU-PPO 能够从速度-位置演化历史中隐式推断未知来流方向与强度，收敛速度更快，并将平均能耗压低至 $87.96\text{\,M}$（\textbf{省电 8.1\%}），同时将洋流助力从 $+0.2064$ 提升至 $+0.2359$（\textbf{+14.3\%}）。
+  \item \textbf{横流中的航时--能耗非单调现象（图~\ref{fig:pomdp_pareto}b）：} 在无流静水中降速必然省电（$\Sigma n^2 \propto n$）；但在强横流涡街中，有效横渡速度近似 $v_{\text{eff}} \approx \sqrt{(c\,n)^2 - v_c^2}$，总二次能耗满足 $\Sigma n^2 \propto n^2 / \sqrt{(c\,n)^2 - v_c^2}$，存在物理极小值点——转速过低反而拉长对抗洋流时间导致总能耗反弹甚至无法到达（PID@450 耗时 63.9\,s、耗能 126.5\,M 反高于 PID@550 的 38.5\,s / 112.1\,M，PID@350/400 直接 0\% 超时）。通过帕累托延续扫描，7 档 PPO 全部达成 100\% 成功（26.6--30.1\,s，89.9--102.4\,M），以左下角聚类态严格支配全部 6 档 PID 基线，其中最优非支配点 \texttt{PPO 1.2}（26.6\,s / 89.94\,M）较最快 PID@600 同时提速 18.4\%、省电 19.8\%。
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig5_pomdp_and_pareto.pdf}
+  \caption{（a）盲流带噪 POMDP 下 GRU-PPO 与无记忆 MLP-PPO 的训练曲线对比；（b）稳态卡门涡街中的航时--二次能耗帕累托平面，展示横流下 PID 降速反增能耗的 U 型反弹现象，以及 7 档 PPO 延续策略对全部 PID 基线的严格支配。}
+  \label{fig:pomdp_pareto}
+\end{figure}
+
+% ============================================================================
+\section{交互式海工遥测工作台与质量验证体系}
+\label{sec:workbench}
+
+强化学习策略的“黑箱指标”往往掩盖轨迹异常（如抖舵、擦边绕飞或假借势）。为此，REMUS-JAX 配套开发了基于 React + TypeScript + HTML5 Canvas 的交互式遥测工作台（图~\ref{fig:dashboard}），零后端依赖，直接读取原子合并生成的 \texttt{dashboard\_data.json}，涵盖五大模块：
+(1) \textbf{涡街仿真回放}：实时渲染涡量/流速云图、450 粒子平流尾迹、多圆柱障碍物与 16 束发光三维投影声纳射线，联动推进器转速表、罗盘、6-DOF 遥测矩阵、对接门状态与逐项分步奖励条；
+(2) \textbf{训练与消融复盘}：支持 8 场景切换、v1/v2 物理偏差曲线、SAC vs. PPO 对数/线性步数双图、GRU vs. MLP 曲线叠加与帕累托明细表；
+(3) \textbf{JAX 并行基准}：交互式双对数扩展图与 6 工况双精度验真卡；
+(4) \textbf{6-DOF 遥测深析}：支持任意两策略双曲线联动缩放与 $\pm 180^\circ$ 航向角断线处理；
+(5) \textbf{2024 旧工程审计账本}：完整留存 18 项历史缺陷的源码行号与重构对照。
+
+软件质量方面，项目内置 \textbf{63 项自动化 \texttt{pytest} 回归测试}（v1 28 项 + v2 35 项），覆盖旋转矩阵正交性、万向节奇异保护、20 中点横流阻力解析对照、\texttt{jax.jacfwd} 与中心差分一致性、RK4 四阶收敛阶与 float64 参照器对照、16 束声纳三维旋转/仰角验证、GRU 跨回合边界隐状态清零、SAC 环形缓冲覆盖与软自举区分以及原子 JSON 合并防损坏检查。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{../images/dashboard_preview.png}
+  \caption{REMUS-JAX 交互式海洋机器人遥测工作台实机界面，展示卡门涡街涡量场、流场粒子尾迹、PPO 与 PID 轨迹叠加、实时推进器/航向仪表盘以及逐项分步奖励分解。}
+  \label{fig:dashboard}
+\end{figure}
+\FloatBarrier
+
+% ============================================================================
+\section{讨论：局限性与未来改进方向}
+\label{sec:limitations}
+
+以严格学术审稿与长期开源维护视角审视，REMUS-JAX v2.0 仍有以下六项明确的改进空间，亦构成后续极具价值的研究切入点：
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=3pt,topsep=2pt]
+  \item \textbf{多种子统计显著性与鲁棒性评估：} 当前每个场景报告单训练种子（配合 128 回合配对评测）的实测成绩。在 \texttt{sonar\_docking\_3d} 等严苛终端约束场景中，我们已观察到不同随机种子对探索破冰的敏感性。后续应扩展为 5 独立训练种子并报告 $\text{mean}\pm\text{std}$，同时验证纯 JAX SAC 在声纳对接场景下是否能借最大熵探索彻底消除种子方差。
+  \item \textbf{多柱流场重算与双向流固耦合（Two-Way FSI）：} 当前 \texttt{sonar\_docking\_3d} 中新增的两根走廊障碍柱仅参与声纳射线与碰撞检测，尚未纳入 LBM 流场边界重算其二次脱落尾涡；且整体流场属于预计算单向耦合，未计入 AUV 自身螺旋桨射流与艇体对局部流场的反作用。由于 LBM 求解器本身已完全纯 JAX 化，后续可直接对多柱几何重新生成多体尾流数据库，并探索神经网络代理流场（Neural Operator）以支持动态障碍物。
+  \item \textbf{释放可微物理潜力（Differentiable RL / SHAC）：} 本系统已将 6-DOF 动力学与 $C^1$ 流场插值做成全链路可微（已验证 \texttt{jacfwd}），但目前仅将其作为黑盒环境供无模型 PPO/SAC 交互。下一步若接入短视野解析梯度策略优化（如 SHAC~\cite{xu2022shac}、BPTT 或 GPU 并行可微 MPPI/iLQR），并对比零阶无模型 RL 与一阶解析梯度方法在涡街控制上的样本效率与梯度爆炸边界，将显著提升工作的学术创新度。
+  \item \textbf{全姿态四元数与高保真水下传感器仿真：} 当前位姿采用 ZYX 欧拉角并对横滚/俯仰限幅 $\pm 60^\circ$，升级至单位四元数可彻底消除大倾角机动奇异性；同时可在 POMDP 场景进一步引入声纳多径杂波、回波丢帧、执行器死区/通信延迟与海流随机化，缩小 Sim2Real 鸿沟。
+  \item \textbf{宽域 $\epsilon$-约束帕累托前沿：} 在强横流中单纯缩放推进器惩罚权重容易集中在最优航速窄带（26.6--30.1\,s）；改用带时间上限或平均转速预算的拉格朗日 $\epsilon$-约束优化，并在多流速等级（$0.0, 0.35, 0.55\text{\,m/s}$）下绘制完整帕累托曲面对，将更具控制理论参考价值。
+  \item \textbf{仓库轻量化与在线交互 Demo：} 当前前端演示数据 \texttt{dashboard\_data.json}（约 20\,MB）随仓库提交；后续可提供 gzip 压缩或 GitHub Releases 托管，并配置 GitHub Actions 自动部署 GitHub Pages，使论文与博客读者无需克隆代码即可在浏览器内直接交互回放全部 8 个场景。
+\end{enumerate}
+
+% ============================================================================
+\section{结论与开源复现}
+\label{sec:conclusion}
+
+本文完整介绍了 REMUS-JAX v2.0 的水动力学建模、纯 JAX GPU 并行架构、遗留工程排错实录以及跨 8 场景、3 种 RL 算法的系统性实验结果。通过将 6-DOF Fossen 动力学、基于 \texttt{jax.jacfwd} 的 3D 非均匀海流物质导数、耦合 RK4 积分、D2Q9 LBM 涡街、16 束声纳与现代 PPO/GRU-PPO/SAC 全部统一至纯 JAX 编译图，我们在单张消费级 GTX 1080 Ti 上实现了 1,442 万 SPS 的物理仿真吞吐与全线 100.0\% 任务成功率，并实证揭示了物理步进复杂度如何左右 On-Policy 与 Off-Policy 算法的墙钟胜负拐点。
+
+全部代码、63 项测试套件、论文绘图脚本与交互式遥测工作台均以 MIT 协议开源于 \url{https://github.com/daihuiao/remus-jax}，期望为水下机器人强化学习与科学计算并行化社区提供一份透明、高速且易于扩展的开源基座。
+
+\FloatBarrier
+\small
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}

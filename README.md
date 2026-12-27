@@ -9,6 +9,8 @@
 
 > 纯 JAX 端到端 GPU 编译的 6 自由度 REMUS 100 自主水下航行器（AUV）流体动力学仿真与强化学习套件：支持 1,440 万 SPS 级并行物理仿真、D2Q9 TRT LBM 卡门涡街流场、v2 高保真 RK4 + `jax.jacfwd` 物质导数海流动力学、16 束纯 JAX 声纳避障与严苛对接、盲流 POMDP 循环策略（GRU-PPO）、纯 JAX 离线策略 SAC、航时–能耗帕累托前沿扫描与交互式海工遥测看板。
 
+> **Technical Report (LaTeX / PDF)**: [`docs/paper/remus_jax_technical_report.pdf`](docs/paper/remus_jax_technical_report.pdf) ([`.tex` source](docs/paper/remus_jax_technical_report.tex)) ｜ **Blog Article (Markdown)**: [`docs/blog_post.md`](docs/blog_post.md)
+
 ![REMUS-JAX Interactive Maritime Telemetry Workbench](docs/images/dashboard_preview.png)
 
 ---
@@ -51,13 +53,13 @@ Every trained RL policy across all **4 v1 scenarios + 4 v2 challenge scenarios**
 
 | Scenario | Suite | Policy | Success | Mean Return | Mean Steps | Mean Σn² (Energy) | Current Assist | Baseline Comparison |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `steady_karman` | v1 | **PPO** | **100.0%** | `478.7` | `252.0` | `78.5M` | `+0.3366` | `-23.6%` RPM vs PID@600, `-48.8%` vs PID@450; no-current PPO ablation = `0.0%` |
-| `unsteady_karman` | v1 | **PPO** | **100.0%** | `471.7` | `264.0` | `88.7M` | `+0.2640` | `477.7` (`100.0%`) across 128 random shedding phases |
-| `no_current` | v1 | **PPO** | **100.0%** | `483.9` | `219.0` | `74.4M` | `0.0000` | Matches PID@600 (`485.0`) |
-| `domain_rand` | v1 | **PPO** | **100.0%** | `479.6` | `248.8` | `79.6M` | `+0.3249` | Randomized 3 m start & goal disks |
+| `steady_karman` | v1 | **PPO** | **100.0%** | `478.7` | `252.0` | `85.0M` | `+0.3212` | `-24.2%` Σn² vs PID@600, `-32.8%` vs PID@450; no-current PPO ablation = `0.0%` |
+| `unsteady_karman` | v1 | **PPO** | **100.0%** | `471.7` | `319.0` | `108.3M` | `+0.0331` | `477.7` (`100.0%`) across 128 random shedding phases |
+| `no_current` | v1 | **PPO** | **100.0%** | `483.9` | `226.0` | `75.1M` | `0.0000` | Matches PID@600 (`485.0`) |
+| `domain_rand` | v1 | **PPO** | **100.0%** | `479.6` | `254.0` | `85.7M` | `+0.3367` | Randomized 3 m start & goal disks |
 | `physics_v2_matched` | v2 | **PPO** | **100.0%** | `479.4` | `245.0` | `82.3M` | `+0.3452` | Beats PID@600 (`282.0` / `96.3M`) & PID@450 (`665.0` / `131.7M`) |
 | `physics_v2_fossen` | v2 | **PPO** | **100.0%** | `479.9` | `262.0` | `80.0M` | `+0.3178` | **4.43× faster & -65.5% energy** vs PID@450 (`1160` / `232.0M`); PID@600 = `0.0%` OOB |
-| `physics_v2_fossen` | v2 | **Pure-JAX SAC** | **100.0%** | **`481.4`** | **`254.0`** | **`79.0M`** | `+0.3228` | **1.05M steps (43.7× fewer samples than PPO)** & faster wall-clock (`321 s` vs `375 s`)! |
+| `physics_v2_fossen` | v2 | **Pure-JAX SAC** | **100.0%** | **`481.4`** | **`254.0`** | **`79.0M`** | **`+0.3406`** | **1.05M steps (43.7× fewer samples than PPO)** & faster wall-clock (`321 s` vs `375 s`)! |
 | `sonar_docking_3d` | v2 | **38-D Sonar PPO** | **100.0%** | `460.1` | `314.0` | `82.3M` | `+0.2796` | **2.69× faster & -51.1% energy** vs PID@450 (`845` / `168.2M`); PID@600 = `100%` pillar crash |
 | `pomdp_blind_current` | v2 | **GRU-PPO** | **100.0%** | **`474.6`** | **`275.2`** | **`88.0M`** | **`+0.2359`** | Beats memoryless MLP-PPO (`471.9` / `288.4` / `95.8M`, `-8.1%` energy) & PID@450 (`39.8%`) |
 
