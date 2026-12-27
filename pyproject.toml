@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "remus-jax"
+version = "2.0.0"
+description = "Pure-JAX REMUS 100 simulation, sonar docking, PPO, recurrent PPO and SAC"
+requires-python = ">=3.11"
+dependencies = [
+    "jax>=0.4.35,<0.8",
+    "flax>=0.8.5",
+    "optax>=0.2.3",
+    "numpy>=1.26.0",
+    "scipy>=1.12.0",
+    "threadpoolctl>=3.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
